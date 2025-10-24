@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>График охлаждения помещения</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            background-color: white;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .input-section {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        .input-group {
+            flex: 1;
+            min-width: 200px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #555;
+        }
+        input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #45a049;
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            margin-top: 20px;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #e8f5e9;
+            border-radius: 4px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>График охлаждения помещения</h1>
+        
+        <div class="input-section">
+            <div class="input-group">
+                <h3>Данные помещения</h3>
+                <label for="controlTime">Время контроля (часы):</label>
+                <input type="number" id="controlTime" value="1" step="0.1" min="0.1">
+                
+                <label for="initialTemp">Начальная температура контроля (°C):</label>
+                <input type="number" id="initialTemp" value="18" step="0.1">
+                
+                <label for="finalTemp">Конечная температура контроля (°C):</label>
+                <input type="number" id="finalTemp" value="15" step="0.1">
+            </div>
+            
+            <div class="input-group">
+                <h3>Наружная температура</h3>
+                <label for="outdoorTempControl">Во время контроля (°C):</label>
+                <input type="number" id="outdoorTempControl" value="9" step="0.1">
+                
+                <label for="outdoorTempTarget">Целевая (°C):</label>
+                <input type="number" id="outdoorTempTarget" value="-10" step="0.1">
+                
+                <label for="maxHours">Период прогноза (часы):</label>
+                <input type="number" id="maxHours" value="10" step="1" min="1">
+            </div>
+        </div>
+        
+        <button id="calculateBtn">Построить график</button>
+        
+        <div class="chart-container">
+            <canvas id="temperatureChart"></canvas>
+        </div>
+        
+        <div class="result" id="result">
+            <h3>Результаты расчета:</h3>
+            <p id="timeToZero"></p>
+            <p id="coolingCoefficient"></p>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('calculateBtn').addEventListener('click', function() {
+            // Получаем значения из полей ввода
+            const controlTime = parseFloat(document.getElementById('controlTime').value);
+            const initialTemp = parseFloat(document.getElementById('initialTemp').value);
+            const finalTemp = parseFloat(document.getElementById('finalTemp').value);
+            const outdoorTempControl = parseFloat(document.getElementById('outdoorTempControl').value);
+            const outdoorTempTarget = parseFloat(document.getElementById('outdoorTempTarget').value);
+            const maxHours = parseInt(document.getElementById('maxHours').value);
+            
+            // Проверяем корректность введенных данных
+            if (isNaN(controlTime) || isNaN(initialTemp) || isNaN(finalTemp) || 
+                isNaN(outdoorTempControl) || isNaN(outdoorTempTarget) || isNaN(maxHours)) {
+                alert('Пожалуйста, заполните все поля корректными числовыми значениями.');
+                return;
+            }
+            
+            // Рассчитываем коэффициент охлаждения k
+            const k = calculateCoolingCoefficient(initialTemp, finalTemp, outdoorTempControl, controlTime);
+            
+            // Генерируем данные для графика
+            const { labels, data } = generateChartData(initialTemp, outdoorTempTarget, k, maxHours);
+            
+            // Строим график
+            renderChart(labels, data);
+            
+            // Показываем результаты
+            showResults(k, initialTemp, outdoorTempTarget, maxHours);
+        });
+        
+        // Функция для расчета коэффициента охлаждения k
+        function calculateCoolingCoefficient(T0, T, Tout, t) {
+            // Решение уравнения охлаждения Ньютона: T = Tout + (T0 - Tout) * e^(-k*t)
+            // Отсюда: k = -ln((T - Tout)/(T0 - Tout)) / t
+            return -Math.log((T - Tout) / (T0 - Tout)) / t;
+        }
+        
+        // Функция для расчета температуры в момент времени t
+        function calculateTemperature(T0, Tout, k, t) {
+            return Tout + (T0 - Tout) * Math.exp(-k * t);
+        }
+        
+        // Функция для генерации данных графика
+        function generateChartData(initialTemp, outdoorTemp, k, maxHours) {
+            const labels = [];
+            const data = [];
+            
+            for (let t = 0; t <= maxHours; t += 0.5) {
+                labels.push(t.toFixed(1));
+                const temperature = calculateTemperature(initialTemp, outdoorTemp, k, t);
+                data.push(temperature.toFixed(1));
+            }
+            
+            return { labels, data };
+        }
+        
+        // Функция для отрисовки графика
+        function renderChart(labels, data) {
+            const ctx = document.getElementById('temperatureChart').getContext('2d');
+            
+            // Если график уже существует, уничтожаем его
+            if (window.temperatureChart instanceof Chart) {
+                window.temperatureChart.destroy();
+            }
+            
+            // Создаем новый график
+            window.temperatureChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Температура в помещении (°C)',
+                        data: data,
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.1)',
+                        borderWidth: 2,
+                        fill: true,
+                        tension: 0.1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Время (часы)'
+                            }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Температура (°C)'
+                            },
+                            suggestedMin: Math.min(...data.map(d => parseFloat(d))) - 2,
+                            suggestedMax: Math.max(...data.map(d => parseFloat(d))) + 2
+                        }
+                    },
+                    plugins: {
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return `Температура: ${context.parsed.y}°C`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // Функция для отображения результатов расчета
+        function showResults(k, initialTemp, outdoorTemp, maxHours) {
+            const resultDiv = document.getElementById('result');
+            const timeToZeroP = document.getElementById('timeToZero');
+            const coolingCoefficientP = document.getElementById('coolingCoefficient');
+            
+            // Рассчитываем время достижения 0°C
+            let timeToZero = null;
+            if (outdoorTemp < 0 && initialTemp > 0) {
+                // Решение уравнения: 0 = Tout + (T0 - Tout) * e^(-k*t)
+                // t = -ln(-Tout/(T0 - Tout)) / k
+                timeToZero = -Math.log(-outdoorTemp / (initialTemp - outdoorTemp)) / k;
+            }
+            
+            // Форматируем результаты
+            coolingCoefficientP.textContent = `Коэффициент охлаждения k: ${k.toFixed(4)}`;
+            
+            if (timeToZero && timeToZero > 0 && timeToZero <= maxHours) {
+                const hours = Math.floor(timeToZero);
+                const minutes = Math.round((timeToZero - hours) * 60);
+                timeToZeroP.textContent = `Время охлаждения до 0°C: ${timeToZero.toFixed(2)} часа (${hours} ч ${minutes} мин)`;
+            } else if (timeToZero && timeToZero > maxHours) {
+                timeToZeroP.textContent = `Для достижения 0°C потребуется более ${maxHours} часов`;
+            } else {
+                timeToZeroP.textContent = 'При данных условиях температура не достигнет 0°C';
+            }
+            
+            // Показываем блок с результатами
+            resultDiv.style.display = 'block';
+        }
+        
+        // Инициализация графика при загрузке страницы
+        window.onload = function() {
+            document.getElementById('calculateBtn').click();
+        };
+    </script>
+</body>
+</html>
